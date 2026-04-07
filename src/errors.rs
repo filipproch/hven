@@ -46,6 +46,16 @@ pub enum CliError {
     KeyNotFound { env: String, key: String },
     #[error("operation cancelled")]
     Cancelled,
+    #[error("unlock agent unavailable")]
+    UnlockAgentUnavailable,
+    #[error("failed to connect to unlock agent")]
+    UnlockAgentConnectionFailed,
+    #[error("environment '{0}' is not unlocked")]
+    EnvironmentNotUnlocked(String),
+    #[error("unlock expired for environment '{0}'")]
+    UnlockExpired(String),
+    #[error("unlock invalidated for environment '{0}' because the store changed")]
+    UnlockInvalidated(String),
 }
 
 impl CliError {
@@ -73,7 +83,12 @@ impl CliError {
             | Self::EnvironmentAlreadyExists(_)
             | Self::EnvironmentRenameConflict { .. }
             | Self::KeyNotFound { .. }
-            | Self::Cancelled => ExitCode::from(1),
+            | Self::Cancelled
+            | Self::UnlockAgentUnavailable
+            | Self::UnlockAgentConnectionFailed
+            | Self::EnvironmentNotUnlocked(_)
+            | Self::UnlockExpired(_)
+            | Self::UnlockInvalidated(_) => ExitCode::from(1),
             Self::CommandNotFound(_) => ExitCode::from(127),
         }
     }

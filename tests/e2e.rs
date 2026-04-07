@@ -1,6 +1,7 @@
 use std::{collections::BTreeMap, fs};
 
 use havenv::{
+    agent::AgentPaths,
     commands::{CommandContext, run::run_with_password},
     errors::CliError,
     store::{Environment, Store, StorePaths, load_store, mutate_store, write_new_store},
@@ -10,8 +11,13 @@ use tempfile::tempdir;
 fn test_context() -> (tempfile::TempDir, StorePaths, CommandContext) {
     let temp = tempdir().unwrap();
     let paths = StorePaths::with_store_file(temp.path().join("store.enc")).unwrap();
+    let agent_paths = AgentPaths {
+        runtime_dir: temp.path().join("runtime"),
+        socket_path: temp.path().join("runtime/agent.sock"),
+    };
     let context = CommandContext {
         paths: paths.clone(),
+        agent_paths,
     };
     (temp, paths, context)
 }

@@ -1,4 +1,5 @@
 use crate::{
+    agent::AgentPaths,
     cli::{Cli, Command, EnvCommand},
     errors::CliError,
     store::StorePaths,
@@ -14,6 +15,9 @@ pub fn execute(cli: Cli) -> Result<CommandOutcome, CliError> {
 
     match cli.command {
         Command::Init(args) => init::execute(&context, args.force),
+        Command::Unlock(args) => agent::unlock(&context, args.env, args.ttl),
+        Command::Lock(args) => agent::lock(&context, args.env, args.all),
+        Command::Status => agent::status(&context),
         Command::Env(env) => match env.command {
             EnvCommand::List => env::list(&context),
             EnvCommand::Create(args) => env::create(&context, args.name),
@@ -25,12 +29,14 @@ pub fn execute(cli: Cli) -> Result<CommandOutcome, CliError> {
         Command::Set(args) => vars::set(&context, args.env, args.key, args.value),
         Command::Unset(args) => vars::unset(&context, args.env, args.key),
         Command::Run(args) => run::execute(&context, args.env, args.program, args.args),
+        Command::AgentServe => agent::serve(&context),
     }
 }
 
 #[derive(Debug, Clone)]
 pub struct CommandContext {
     pub paths: StorePaths,
+    pub agent_paths: AgentPaths,
 }
 
 impl CommandContext {
@@ -39,11 +45,13 @@ impl CommandContext {
             Some(path) => StorePaths::with_store_file(path)?,
             None => StorePaths::from_system()?,
         };
+        let agent_paths = AgentPaths::from_system()?;
 
-        Ok(Self { paths })
+        Ok(Self { paths, agent_paths })
     }
 }
 
+mod agent;
 mod env;
 mod init;
 pub mod run;

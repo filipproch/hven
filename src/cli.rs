@@ -16,6 +16,12 @@ pub struct Cli {
 pub enum Command {
     /// Initialize Havenv data directories and encrypted store.
     Init(InitArgs),
+    /// Unlock an environment for passwordless run usage.
+    Unlock(UnlockArgs),
+    /// Lock one environment or all unlocked environments.
+    Lock(LockArgs),
+    /// Show unlock-agent status.
+    Status,
     /// Manage environment names.
     Env(EnvArgs),
     /// List keys in an environment.
@@ -28,6 +34,8 @@ pub enum Command {
     Unset(UnsetArgs),
     /// Run a program with a selected environment overlaid.
     Run(RunArgs),
+    #[command(hide = true, name = "__agent-serve")]
+    AgentServe,
 }
 
 #[derive(Debug, Args)]
@@ -70,6 +78,20 @@ pub struct DeleteArgs {
     pub name: String,
     #[arg(long, action = ArgAction::SetTrue)]
     pub yes: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct UnlockArgs {
+    pub env: String,
+    #[arg(long, value_name = "DURATION")]
+    pub ttl: Option<String>,
+}
+
+#[derive(Debug, Args)]
+pub struct LockArgs {
+    pub env: Option<String>,
+    #[arg(long, action = ArgAction::SetTrue, conflicts_with = "env")]
+    pub all: bool,
 }
 
 #[derive(Debug, Args)]
@@ -162,6 +184,32 @@ mod tests {
                 command => panic!("expected delete command, got {command:?}"),
             },
             command => panic!("expected env command, got {command:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_unlock_ttl() {
+        let cli = Cli::try_parse_from(["hven", "unlock", "work", "--ttl", "15m"]).unwrap();
+
+        match cli.command {
+            Command::Unlock(args) => {
+                assert_eq!(args.env, "work");
+                assert_eq!(args.ttl.as_deref(), Some("15m"));
+            }
+            command => panic!("expected unlock command, got {command:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_lock_all() {
+        let cli = Cli::try_parse_from(["hven", "lock", "--all"]).unwrap();
+
+        match cli.command {
+            Command::Lock(args) => {
+                assert!(args.all);
+                assert!(args.env.is_none());
+            }
+            command => panic!("expected lock command, got {command:?}"),
         }
     }
 }

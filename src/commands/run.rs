@@ -93,6 +93,7 @@ mod tests {
 
     use super::{collect_overlay_env, run_with_password};
     use crate::{
+        agent::AgentPaths,
         commands::CommandContext,
         store::{Environment, Store, StorePaths, write_new_store},
     };
@@ -138,7 +139,13 @@ mod tests {
         );
         write_new_store(&paths, &store, "pw").unwrap();
 
-        let context = CommandContext { paths };
+        let context = CommandContext {
+            agent_paths: AgentPaths {
+                runtime_dir: temp.path().join("runtime"),
+                socket_path: temp.path().join("runtime/agent.sock"),
+            },
+            paths,
+        };
         let args = vec!["-c".to_string(), "exit 7".to_string()];
         let exit_code = run_with_password(&context, "work", "pw", "/bin/sh", &args).unwrap();
 
@@ -151,7 +158,13 @@ mod tests {
         let paths = StorePaths::with_store_file(temp.path().join("store.enc")).unwrap();
         write_new_store(&paths, &Store::new(), "pw").unwrap();
 
-        let context = CommandContext { paths };
+        let context = CommandContext {
+            agent_paths: AgentPaths {
+                runtime_dir: temp.path().join("runtime"),
+                socket_path: temp.path().join("runtime/agent.sock"),
+            },
+            paths,
+        };
         let error = run_with_password(&context, "missing", "pw", "/bin/true", &[]).unwrap_err();
 
         assert_eq!(error.to_string(), "environment 'missing' does not exist");
