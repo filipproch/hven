@@ -12,15 +12,19 @@ Build and install into a user-writable bin directory:
 ./install.sh
 ```
 
-By default this installs to `~/.local/bin/hven`. No `sudo` is used or required.
+By default this installs to `/usr/local/bin/hven`.
 
-If `~/.local/bin` is not already on your `PATH`, add it in your shell config:
+Run the script directly as your normal user. Do not run `sudo ./install.sh`.
+
+If `/usr/local/bin` needs elevated privileges, the script will invoke `sudo` internally for the final directory creation or install step.
+
+If `/usr/local/bin` is not already on your `PATH`, add it in your shell config:
 
 ```sh
-export PATH="$HOME/.local/bin:$PATH"
+export PATH="/usr/local/bin:$PATH"
 ```
 
-You can also install somewhere else you already own:
+You can also install somewhere else:
 
 ```sh
 PREFIX="$HOME/bin" ./install.sh
