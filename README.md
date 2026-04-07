@@ -17,6 +17,10 @@ This is a v1 local-only tool:
 
 ```text
 hven init [--force]
+hven unlock <env> [--ttl <duration>]
+hven lock <env>
+hven lock --all
+hven status
 hven env list
 hven env create <name>
 hven env delete <name> [--yes]
@@ -36,9 +40,11 @@ hven init
 hven env create work
 hven set work OPENAI_API_KEY
 hven set work DATABASE_URL --value postgres://localhost/app
+hven unlock work --ttl 15m
 hven list work
 hven show work
 hven run work env -- printenv OPENAI_API_KEY
+hven lock work
 ```
 
 ## Behavior Notes
@@ -48,6 +54,10 @@ hven run work env -- printenv OPENAI_API_KEY
 - `show --reveal` prints plaintext values and warns on stderr.
 - `run` inherits the current environment and overwrites same-named variables with the selected secret values.
 - `run` returns the child exit code directly.
+- `unlock` only affects `run`. All other commands still prompt for the password.
+- `status` reports whether the local unlock agent is running and which environments are currently unlocked for `run`.
+- unlocks are memory-only, expire automatically, and are scoped to the selected store path.
+- if the encrypted store changes after an unlock, that unlock is invalidated and `run` falls back to the normal password path.
 
 ## Storage
 
@@ -67,6 +77,8 @@ The plaintext store is serialized JSON before encryption. The encrypted file for
 - It does not protect against malware running as your user, a compromised shell session, or secrets exposed by processes you explicitly launch.
 - `show --reveal` prints plaintext secrets.
 - Child processes started with `run` can access the injected values.
+- `unlock` keeps selected env values in a same-user local agent process memory until TTL expiry, explicit lock, or agent exit.
+- unlocked state is not persisted across reboot, logout, or agent shutdown.
 
 ## Development
 

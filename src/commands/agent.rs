@@ -232,7 +232,11 @@ fn prompt_error(error: std::io::Error) -> CliError {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_ttl, store_key};
+    use tempfile::tempdir;
+
+    use crate::{agent::AgentPaths, commands::CommandContext, store::StorePaths};
+
+    use super::{get_unlocked_env_for_run, parse_ttl, store_key};
 
     #[test]
     fn parses_human_ttl() {
@@ -244,5 +248,20 @@ mod tests {
         let key = store_key(std::path::Path::new("store.enc")).unwrap();
         assert!(key.ends_with("store.enc"));
         assert!(key.starts_with('/'));
+    }
+
+    #[test]
+    fn missing_agent_is_treated_as_no_unlock() {
+        let temp = tempdir().unwrap();
+        let context = CommandContext {
+            paths: StorePaths::with_store_file(temp.path().join("store.enc")).unwrap(),
+            agent_paths: AgentPaths {
+                runtime_dir: temp.path().join("runtime"),
+                socket_path: temp.path().join("runtime/agent.sock"),
+            },
+        };
+
+        let result = get_unlocked_env_for_run(&context, "work").unwrap();
+        assert!(result.is_none());
     }
 }

@@ -263,4 +263,71 @@ mod tests {
         );
         handle.shutdown();
     }
+
+    #[test]
+    fn invalidated_unlock_falls_back_to_password_path() {
+        let temp = tempdir().unwrap();
+        let paths = StorePaths::with_store_file(temp.path().join("store.enc")).unwrap();
+        let agent_paths = AgentPaths {
+            runtime_dir: temp.path().join("runtime"),
+            socket_path: temp.path().join("runtime/agent.sock"),
+        };
+        let mut store = Store::new();
+        store.environments.insert(
+            "work".to_string(),
+            Environment {
+                vars: BTreeMap::from([("OPENAI_API_KEY".to_string(), "sk-old-value".to_string())]),
+            },
+        );
+        write_new_store(&paths, &store, "pw").unwrap();
+
+        let listener = bind_listener(&agent_paths).unwrap();
+        let handle = spawn_server(
+            listener,
+            std::sync::Arc::new(std::sync::Mutex::new(AgentState::default())),
+        )
+        .unwrap();
+
+        let initial_snapshot = StoreSnapshot::from_path(&paths.store_file).unwrap();
+        let unlock_response = send_request(
+            &agent_paths.socket_path,
+            &AgentRequest::Unlock {
+                store_key: store_key(&paths.store_file).unwrap(),
+                env: "work".to_string(),
+                vars: BTreeMap::from([("OPENAI_API_KEY".to_string(), "sk-old-value".to_string())]),
+                ttl_seconds: 60,
+                store_snapshot: initial_snapshot,
+            },
+        )
+        .unwrap();
+        assert!(matches!(unlock_response, crate::agent::AgentResponse::Ok));
+
+        let mut updated_store =
+            Store::decrypt(&std::fs::read(&paths.store_file).unwrap(), "pw").unwrap();
+        updated_store
+            .environments
+            .get_mut("work")
+            .unwrap()
+            .vars
+            .insert("OPENAI_API_KEY".to_string(), "sk-new-value".to_string());
+        write_new_store(&paths, &updated_store, "pw").unwrap();
+
+        let context = CommandContext { agent_paths, paths };
+        let output_path = temp.path().join("child-fallback-output.txt");
+        let args = vec![
+            "-c".to_string(),
+            format!(
+                "printf '%s' \"$OPENAI_API_KEY\" > {}",
+                output_path.display()
+            ),
+        ];
+        let exit_code = run_with_password(&context, "work", "pw", "/bin/sh", &args).unwrap();
+
+        assert_eq!(exit_code, ExitCode::SUCCESS);
+        assert_eq!(
+            std::fs::read_to_string(output_path).unwrap(),
+            "sk-new-value"
+        );
+        handle.shutdown();
+    }
 }

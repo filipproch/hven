@@ -1,6 +1,6 @@
 ---
 id: tsm-fpr2
-status: open
+status: closed
 deps: []
 links: []
 created: 2026-04-07T10:36:35Z
