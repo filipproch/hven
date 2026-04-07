@@ -1,4 +1,5 @@
 use std::{
+    collections::BTreeMap,
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::{Arc, Mutex},
@@ -109,6 +110,41 @@ pub fn status(context: &CommandContext) -> Result<CommandOutcome, CliError> {
     Ok(CommandOutcome::Success)
 }
 
+pub(crate) fn get_unlocked_env_for_run(
+    context: &CommandContext,
+    env: &str,
+) -> Result<Option<BTreeMap<String, String>>, CliError> {
+    let store_key = store_key(&context.paths.store_file)?;
+    let store_snapshot = match StoreSnapshot::from_path(&context.paths.store_file) {
+        Ok(snapshot) => snapshot,
+        Err(_) => return Ok(None),
+    };
+
+    match send_request(
+        &context.agent_paths.socket_path,
+        &AgentRequest::GetEnvForRun {
+            store_key,
+            env: env.to_string(),
+            store_snapshot,
+        },
+    ) {
+        Ok(AgentResponse::EnvVars { vars, .. }) => Ok(Some(vars)),
+        Ok(AgentResponse::Error { message })
+            if message == CliError::EnvironmentNotUnlocked(env.to_string()).to_string()
+                || message == CliError::UnlockInvalidated(env.to_string()).to_string()
+                || message == CliError::UnlockExpired(env.to_string()).to_string() =>
+        {
+            Ok(None)
+        }
+        Ok(AgentResponse::Error { message }) => Err(CliError::Usage(message)),
+        Ok(AgentResponse::Ok | AgentResponse::Status { .. }) => Err(CliError::Validation(
+            "unexpected agent response".to_string(),
+        )),
+        Err(CliError::UnlockAgentConnectionFailed | CliError::UnlockAgentUnavailable) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 pub fn serve(context: &CommandContext) -> Result<CommandOutcome, CliError> {
     let listener = bind_listener(&context.agent_paths)?;
     serve_forever(listener, Arc::new(Mutex::new(AgentState::default())))?;
@@ -152,7 +188,7 @@ fn ensure_agent_running(context: &CommandContext) -> Result<(), CliError> {
     Err(CliError::UnlockAgentUnavailable)
 }
 
-fn store_key(path: &Path) -> Result<String, CliError> {
+pub(crate) fn store_key(path: &Path) -> Result<String, CliError> {
     Ok(normalize_store_path(path)?.display().to_string())
 }
 

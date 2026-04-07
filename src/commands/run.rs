@@ -8,6 +8,7 @@ use std::{
 use rpassword::prompt_password;
 
 use crate::{
+    commands::agent::get_unlocked_env_for_run,
     commands::{CommandContext, CommandOutcome},
     errors::CliError,
     store::load_store,
@@ -19,12 +20,7 @@ pub fn execute(
     program: String,
     args: Vec<String>,
 ) -> Result<CommandOutcome, CliError> {
-    let password = prompt_password("Password: ").map_err(|error| CliError::CommandExecution {
-        program: "password prompt".to_string(),
-        message: error.to_string(),
-    })?;
-
-    let exit_code = run_with_password(context, &env, &password, &program, &args)?;
+    let exit_code = run_with_optional_password(context, &env, None, &program, &args)?;
     Ok(CommandOutcome::Exit(exit_code))
 }
 
@@ -35,19 +31,49 @@ pub fn run_with_password(
     program: &str,
     args: &[String],
 ) -> Result<ExitCode, CliError> {
-    let store = load_store(&context.paths, password)?;
-    let selected_env = store
-        .environments
-        .get(env_name)
-        .ok_or_else(|| CliError::EnvironmentNotFound(env_name.to_string()))?;
+    run_with_optional_password(context, env_name, Some(password), program, args)
+}
 
+fn run_with_optional_password(
+    context: &CommandContext,
+    env_name: &str,
+    password: Option<&str>,
+    program: &str,
+    args: &[String],
+) -> Result<ExitCode, CliError> {
+    let overlay = if let Some(vars) = get_unlocked_env_for_run(context, env_name)? {
+        vars
+    } else {
+        let password = match password {
+            Some(password) => password.to_string(),
+            None => prompt_password("Password: ").map_err(|error| CliError::CommandExecution {
+                program: "password prompt".to_string(),
+                message: error.to_string(),
+            })?,
+        };
+        let store = load_store(&context.paths, &password)?;
+        let selected_env = store
+            .environments
+            .get(env_name)
+            .ok_or_else(|| CliError::EnvironmentNotFound(env_name.to_string()))?;
+        selected_env.vars.clone()
+    };
+
+    run_program(program, args, &overlay)
+}
+
+fn run_program(
+    program: &str,
+    args: &[String],
+    overlay: &BTreeMap<String, String>,
+) -> Result<ExitCode, CliError> {
     let mut command = Command::new(program);
     command.args(args);
     command.stdin(Stdio::inherit());
     command.stdout(Stdio::inherit());
     command.stderr(Stdio::inherit());
 
-    apply_env_overlay(&mut command, &selected_env.vars);
+    apply_env_overlay(&mut command, overlay);
 
     let status = command.status().map_err(|error| match error.kind() {
         std::io::ErrorKind::NotFound => CliError::CommandNotFound(program.to_string()),
@@ -91,10 +117,14 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{collect_overlay_env, run_with_password};
+    use super::{collect_overlay_env, run_with_optional_password, run_with_password};
     use crate::{
-        agent::AgentPaths,
+        agent::{
+            AgentPaths, AgentRequest, AgentState, StoreSnapshot, bind_listener, send_request,
+            spawn_server,
+        },
         commands::CommandContext,
+        commands::agent::store_key,
         store::{Environment, Store, StorePaths, write_new_store},
     };
 
@@ -168,5 +198,69 @@ mod tests {
         let error = run_with_password(&context, "missing", "pw", "/bin/true", &[]).unwrap_err();
 
         assert_eq!(error.to_string(), "environment 'missing' does not exist");
+    }
+
+    #[test]
+    fn run_uses_agent_unlock_without_password_prompt() {
+        let temp = tempdir().unwrap();
+        let paths = StorePaths::with_store_file(temp.path().join("store.enc")).unwrap();
+        let agent_paths = AgentPaths {
+            runtime_dir: temp.path().join("runtime"),
+            socket_path: temp.path().join("runtime/agent.sock"),
+        };
+        let mut store = Store::new();
+        store.environments.insert(
+            "work".to_string(),
+            Environment {
+                vars: BTreeMap::from([(
+                    "OPENAI_API_KEY".to_string(),
+                    "sk-agent-value".to_string(),
+                )]),
+            },
+        );
+        write_new_store(&paths, &store, "pw").unwrap();
+
+        let listener = bind_listener(&agent_paths).unwrap();
+        let handle = spawn_server(
+            listener,
+            std::sync::Arc::new(std::sync::Mutex::new(AgentState::default())),
+        )
+        .unwrap();
+
+        let snapshot = StoreSnapshot::from_path(&paths.store_file).unwrap();
+        let response = send_request(
+            &agent_paths.socket_path,
+            &AgentRequest::Unlock {
+                store_key: store_key(&paths.store_file).unwrap(),
+                env: "work".to_string(),
+                vars: BTreeMap::from([(
+                    "OPENAI_API_KEY".to_string(),
+                    "sk-agent-value".to_string(),
+                )]),
+                ttl_seconds: 60,
+                store_snapshot: snapshot,
+            },
+        )
+        .unwrap();
+        assert!(matches!(response, crate::agent::AgentResponse::Ok));
+
+        let context = CommandContext { agent_paths, paths };
+        let output_path = temp.path().join("child-output.txt");
+        let args = vec![
+            "-c".to_string(),
+            format!(
+                "printf '%s' \"$OPENAI_API_KEY\" > {}",
+                output_path.display()
+            ),
+        ];
+        let exit_code =
+            run_with_optional_password(&context, "work", None, "/bin/sh", &args).unwrap();
+
+        assert_eq!(exit_code, ExitCode::SUCCESS);
+        assert_eq!(
+            std::fs::read_to_string(output_path).unwrap(),
+            "sk-agent-value"
+        );
+        handle.shutdown();
     }
 }
