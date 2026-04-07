@@ -23,7 +23,7 @@
 # Current Project Files
 
 - [spec.md](/home/filip/work/personal/term-secret-manager/spec.md): product and architecture spec
-- [plan.md](/home/filip/work/personal/term-secret-manager/plan.md): implementation plan
+- [docs/unlock-agent.md](/home/filip/work/personal/term-secret-manager/docs/unlock-agent.md): unlock-agent design note
 
 # Ticketing
 
