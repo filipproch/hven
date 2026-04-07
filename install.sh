@@ -3,7 +3,7 @@
 set -eu
 
 BIN_NAME="hven"
-PREFIX="${PREFIX:-/usr/local/bin}"
+PREFIX="${PREFIX:-${HOME}/.local/bin}"
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 SOURCE_BIN="$SCRIPT_DIR/target/release/$BIN_NAME"
 
@@ -29,24 +29,20 @@ fi
 
 if [ ! -d "$PREFIX" ]; then
   echo "Creating $PREFIX..."
-  if [ -w "$(dirname "$PREFIX")" ]; then
-    mkdir -p "$PREFIX"
-  elif command -v sudo >/dev/null 2>&1; then
-    sudo mkdir -p "$PREFIX"
-  else
+  if [ ! -w "$(dirname "$PREFIX")" ]; then
     echo "error: cannot create $PREFIX without elevated permissions" >&2
+    echo "hint: set PREFIX to a writable directory such as \$HOME/.local/bin" >&2
     exit 1
   fi
+  mkdir -p "$PREFIX"
 fi
 
 echo "Installing $BIN_NAME to $PREFIX..."
-if [ -w "$PREFIX" ]; then
-  install -m 0755 "$SOURCE_BIN" "$PREFIX/$BIN_NAME"
-elif command -v sudo >/dev/null 2>&1; then
-  sudo install -m 0755 "$SOURCE_BIN" "$PREFIX/$BIN_NAME"
-else
-  echo "error: cannot write to $PREFIX and sudo is not available" >&2
+if [ ! -w "$PREFIX" ]; then
+  echo "error: cannot write to $PREFIX without elevated permissions" >&2
+  echo "hint: set PREFIX to a writable directory such as \$HOME/.local/bin" >&2
   exit 1
 fi
+install -m 0755 "$SOURCE_BIN" "$PREFIX/$BIN_NAME"
 
 echo "Installed $BIN_NAME to $PREFIX/$BIN_NAME"

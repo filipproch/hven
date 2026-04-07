@@ -4,6 +4,28 @@
 
 The installed command is `hven`.
 
+## Installation
+
+Build and install into a user-writable bin directory:
+
+```sh
+./install.sh
+```
+
+By default this installs to `~/.local/bin/hven`. No `sudo` is used or required.
+
+If `~/.local/bin` is not already on your `PATH`, add it in your shell config:
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+```
+
+You can also install somewhere else you already own:
+
+```sh
+PREFIX="$HOME/bin" ./install.sh
+```
+
 ## Status
 
 This is a v1 local-only tool:
@@ -46,6 +68,32 @@ hven show work
 hven run work env -- printenv OPENAI_API_KEY
 hven lock work
 ```
+
+## Agent Delegation
+
+`unlock` is designed for short-lived delegated workflows where an AI agent or other local automation needs to call `hven run` repeatedly without stopping for a password prompt each time.
+
+Typical flow:
+
+```sh
+hven unlock work --ttl 15m
+codex
+```
+
+While the unlock is active, the agent can use commands such as:
+
+```sh
+hven run work cargo test
+hven run work npm -- npm publish
+```
+
+Important constraints:
+
+- `unlock` only affects `hven run`.
+- commands such as `show`, `set`, `unset`, `env create`, and `env delete` still prompt for the password.
+- unlocks are stored only in the local same-user agent process memory.
+- unlocks expire on TTL, can be revoked with `hven lock`, and are invalidated if the encrypted store changes.
+- if you want to confirm what is currently available to delegated tooling, use `hven status`.
 
 ## Behavior Notes
 
