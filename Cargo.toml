@@ -1,0 +1,24 @@
+[package]
+name = "havenv"
+version = "0.1.0"
+edition = "2024"
+
+[[bin]]
+name = "hven"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5.38", features = ["derive"] }
+argon2 = "0.5.3"
+chacha20poly1305 = "0.10.1"
+directories = "6.0.0"
+fs4 = "0.13.1"
+rand = "0.8.5"
+serde = { version = "1.0.228", features = ["derive"] }
+serde_json = "1.0.145"
+thiserror = "2.0.17"
+time = { version = "0.3.44", features = ["formatting", "parsing"] }
+zeroize = "1.8.2"
+
+[dev-dependencies]
+tempfile = "3.23.0"
