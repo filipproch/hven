@@ -46,5 +46,5 @@ impl CommandContext {
 
 mod env;
 mod init;
-mod run;
+pub mod run;
 mod vars;
