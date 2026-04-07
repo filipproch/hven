@@ -1,6 +1,6 @@
 ---
 id: tsm-obsg
-status: open
+status: closed
 deps: [tsm-21kl, tsm-s9ag]
 links: []
 created: 2026-04-07T09:08:49Z

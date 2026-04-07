@@ -26,6 +26,26 @@ pub enum CliError {
     InsecurePermissions,
     #[error("store is locked by another process")]
     StoreLocked,
+    #[error("environment '{0}' does not exist")]
+    EnvironmentNotFound(String),
+    #[error("failed to execute '{0}': command not found")]
+    CommandNotFound(String),
+    #[error("failed to execute '{program}': {message}")]
+    CommandExecution { program: String, message: String },
+    #[error("store already initialized; pass --force to overwrite")]
+    StoreAlreadyInitialized,
+    #[error("passwords did not match")]
+    PasswordMismatch,
+    #[error("environment '{0}' already exists")]
+    EnvironmentAlreadyExists(String),
+    #[error(
+        "environment '{from}' cannot be renamed to '{to}' because the destination already exists"
+    )]
+    EnvironmentRenameConflict { from: String, to: String },
+    #[error("key '{key}' does not exist in environment '{env}'")]
+    KeyNotFound { env: String, key: String },
+    #[error("operation cancelled")]
+    Cancelled,
 }
 
 impl CliError {
@@ -45,7 +65,16 @@ impl CliError {
             | Self::Validation(_)
             | Self::StoreNotInitialized
             | Self::InsecurePermissions
-            | Self::StoreLocked => ExitCode::from(1),
+            | Self::StoreLocked
+            | Self::EnvironmentNotFound(_)
+            | Self::CommandExecution { .. }
+            | Self::StoreAlreadyInitialized
+            | Self::PasswordMismatch
+            | Self::EnvironmentAlreadyExists(_)
+            | Self::EnvironmentRenameConflict { .. }
+            | Self::KeyNotFound { .. }
+            | Self::Cancelled => ExitCode::from(1),
+            Self::CommandNotFound(_) => ExitCode::from(127),
         }
     }
 }

@@ -15,7 +15,7 @@ pub struct Cli {
 #[derive(Debug, Subcommand)]
 pub enum Command {
     /// Initialize Havenv data directories and encrypted store.
-    Init,
+    Init(InitArgs),
     /// Manage environment names.
     Env(EnvArgs),
     /// List keys in an environment.
@@ -43,7 +43,7 @@ pub enum EnvCommand {
     /// Create a new environment.
     Create(NameArgs),
     /// Delete an existing environment.
-    Delete(NameArgs),
+    Delete(DeleteArgs),
     /// Rename an environment.
     Rename(RenameArgs),
 }
@@ -57,6 +57,19 @@ pub struct NameArgs {
 pub struct RenameArgs {
     pub old: String,
     pub new: String,
+}
+
+#[derive(Debug, Args)]
+pub struct InitArgs {
+    #[arg(long, action = ArgAction::SetTrue)]
+    pub force: bool,
+}
+
+#[derive(Debug, Args)]
+pub struct DeleteArgs {
+    pub name: String,
+    #[arg(long, action = ArgAction::SetTrue)]
+    pub yes: bool,
 }
 
 #[derive(Debug, Args)]
@@ -123,6 +136,32 @@ mod tests {
                 assert_eq!(args.args, vec!["install"]);
             }
             command => panic!("expected run command, got {command:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_init_force() {
+        let cli = Cli::try_parse_from(["hven", "init", "--force"]).unwrap();
+
+        match cli.command {
+            Command::Init(args) => assert!(args.force),
+            command => panic!("expected init command, got {command:?}"),
+        }
+    }
+
+    #[test]
+    fn parses_env_delete_yes() {
+        let cli = Cli::try_parse_from(["hven", "env", "delete", "work", "--yes"]).unwrap();
+
+        match cli.command {
+            Command::Env(env) => match env.command {
+                EnvCommand::Delete(args) => {
+                    assert_eq!(args.name, "work");
+                    assert!(args.yes);
+                }
+                command => panic!("expected delete command, got {command:?}"),
+            },
+            command => panic!("expected env command, got {command:?}"),
         }
     }
 }

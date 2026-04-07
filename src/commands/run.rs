@@ -1,5 +1,159 @@
-use crate::errors::CliError;
+#[cfg(test)]
+use std::ffi::OsString;
+use std::{
+    collections::BTreeMap,
+    process::{Command, ExitCode, Stdio},
+};
 
-pub fn execute(_env: String, _program: String, _args: Vec<String>) -> Result<(), CliError> {
-    Err(CliError::not_implemented("run"))
+use rpassword::prompt_password;
+
+use crate::{
+    commands::{CommandContext, CommandOutcome},
+    errors::CliError,
+    store::load_store,
+};
+
+pub fn execute(
+    context: &CommandContext,
+    env: String,
+    program: String,
+    args: Vec<String>,
+) -> Result<CommandOutcome, CliError> {
+    let password = prompt_password("Password: ").map_err(|error| CliError::CommandExecution {
+        program: "password prompt".to_string(),
+        message: error.to_string(),
+    })?;
+
+    let exit_code = run_with_password(context, &env, &password, &program, &args)?;
+    Ok(CommandOutcome::Exit(exit_code))
+}
+
+pub fn run_with_password(
+    context: &CommandContext,
+    env_name: &str,
+    password: &str,
+    program: &str,
+    args: &[String],
+) -> Result<ExitCode, CliError> {
+    let store = load_store(&context.paths, password)?;
+    let selected_env = store
+        .environments
+        .get(env_name)
+        .ok_or_else(|| CliError::EnvironmentNotFound(env_name.to_string()))?;
+
+    let mut command = Command::new(program);
+    command.args(args);
+    command.stdin(Stdio::inherit());
+    command.stdout(Stdio::inherit());
+    command.stderr(Stdio::inherit());
+
+    apply_env_overlay(&mut command, &selected_env.vars);
+
+    let status = command.status().map_err(|error| match error.kind() {
+        std::io::ErrorKind::NotFound => CliError::CommandNotFound(program.to_string()),
+        _ => CliError::CommandExecution {
+            program: program.to_string(),
+            message: error.to_string(),
+        },
+    })?;
+
+    Ok(exit_code_from_status(status))
+}
+
+fn apply_env_overlay(command: &mut Command, overlay: &BTreeMap<String, String>) {
+    for (key, value) in overlay {
+        command.env(key, value);
+    }
+}
+
+fn exit_code_from_status(status: std::process::ExitStatus) -> ExitCode {
+    match status.code() {
+        Some(code) => ExitCode::from(code as u8),
+        None => ExitCode::from(1),
+    }
+}
+
+#[cfg(test)]
+pub fn collect_overlay_env(
+    current: impl IntoIterator<Item = (OsString, OsString)>,
+    overlay: &BTreeMap<String, String>,
+) -> BTreeMap<OsString, OsString> {
+    let mut merged = current.into_iter().collect::<BTreeMap<_, _>>();
+    for (key, value) in overlay {
+        merged.insert(OsString::from(key), OsString::from(value));
+    }
+    merged
+}
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::BTreeMap, ffi::OsString, process::ExitCode};
+
+    use tempfile::tempdir;
+
+    use super::{collect_overlay_env, run_with_password};
+    use crate::{
+        commands::CommandContext,
+        store::{Environment, Store, StorePaths, write_new_store},
+    };
+
+    #[test]
+    fn overlay_replaces_existing_values() {
+        let mut overlay = BTreeMap::new();
+        overlay.insert("TOKEN".to_string(), "secret".to_string());
+        overlay.insert("NEW_KEY".to_string(), "value".to_string());
+
+        let merged = collect_overlay_env(
+            [
+                (OsString::from("TOKEN"), OsString::from("old")),
+                (OsString::from("BASE"), OsString::from("present")),
+            ],
+            &overlay,
+        );
+
+        assert_eq!(
+            merged.get(&OsString::from("TOKEN")),
+            Some(&OsString::from("secret"))
+        );
+        assert_eq!(
+            merged.get(&OsString::from("BASE")),
+            Some(&OsString::from("present"))
+        );
+        assert_eq!(
+            merged.get(&OsString::from("NEW_KEY")),
+            Some(&OsString::from("value"))
+        );
+    }
+
+    #[test]
+    fn run_returns_child_exit_code() {
+        let temp = tempdir().unwrap();
+        let paths = StorePaths::with_store_file(temp.path().join("store.enc")).unwrap();
+        let mut store = Store::new();
+        store.environments.insert(
+            "work".to_string(),
+            Environment {
+                vars: BTreeMap::new(),
+            },
+        );
+        write_new_store(&paths, &store, "pw").unwrap();
+
+        let context = CommandContext { paths };
+        let args = vec!["-c".to_string(), "exit 7".to_string()];
+        let exit_code = run_with_password(&context, "work", "pw", "/bin/sh", &args).unwrap();
+
+        assert_eq!(exit_code, ExitCode::from(7));
+    }
+
+    #[test]
+    fn run_fails_for_missing_environment() {
+        let temp = tempdir().unwrap();
+        let paths = StorePaths::with_store_file(temp.path().join("store.enc")).unwrap();
+        write_new_store(&paths, &Store::new(), "pw").unwrap();
+
+        let context = CommandContext { paths };
+        let error = run_with_password(&context, "missing", "pw", "/bin/true", &[]).unwrap_err();
+
+        assert_eq!(error.to_string(), "environment 'missing' does not exist");
+    }
 }
